@@ -7,6 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DynaPuff:wght@600;700&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Real-time Cross-Device Multiplayer Transport (MQTT over Secure WebSocket) -->
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
   <style>
     :root {
       --bg-primary: #1e1e24;
@@ -1147,14 +1149,15 @@
       color: #1e1e24;
       padding: 8px 18px;
       border-radius: 999px;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
       box-shadow: 0 6px 20px rgba(0,0,0,0.45);
       opacity: 0;
       pointer-events: none;
       z-index: 60;
       transition: opacity 0.2s ease, transform 0.2s ease;
-      white-space: nowrap;
+      max-width: 90%;
+      text-align: center;
     }
 
     .toast-banner.show {
@@ -1626,6 +1629,31 @@
       font-size: 25px;
       letter-spacing: 6px;
       color: var(--text-primary);
+    }
+
+    .net-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background-color: var(--bg-primary);
+      border: 1px solid var(--border-color);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .net-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: #ebd434;
+    }
+
+    .net-dot.online {
+      background-color: #4ab51c;
+      box-shadow: 0 0 6px rgba(74, 181, 28, 0.7);
     }
 
     .small-action-btn {
@@ -2430,7 +2458,7 @@
       </div>
     </div>
 
-    <!-- Multiplayer Pre-Game Lobby Pop-up (1 Fixed Code, Seat-Locked Name, Grouped Color Picker Right-Aligned Under Pencil) -->
+    <!-- Multiplayer Pre-Game Lobby Pop-up (Cross-Device Sync + Block Same-Device Self-Join + Grouped Color Picker) -->
     <div id="modal-multiplayer" class="modal-backdrop" onclick="closeModalOnBg(event, 'modal-multiplayer')">
       <div class="modal-card">
         <div class="modal-header">
@@ -2448,7 +2476,13 @@
         <div class="team-code-box">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
             <span class="mp-section-label" style="margin-bottom:0;" id="mp-invite-label">Team Code (Max 2 Players)</span>
-            <span id="mp-room-count-badge" style="font-size:11px; font-weight:700; color:var(--text-secondary);">1/2</span>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="net-status-pill" id="mp-net-pill">
+                <span class="net-dot" id="mp-net-dot"></span>
+                <span id="mp-net-text">Connecting...</span>
+              </span>
+              <span id="mp-room-count-badge" style="font-size:11px; font-weight:700; color:var(--text-secondary);">1/2</span>
+            </div>
           </div>
 
           <!-- Single Fixed Code + Copy Button Only -->
@@ -2504,7 +2538,7 @@
             </div>
           </div>
 
-          <input type="text" id="mp-join-input" class="code-input-4" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="Enter 4-digit code to join" />
+          <input type="text" id="mp-join-input" class="code-input-4" maxlength="4" inputmode="numeric" pattern="[0-9]*" oninput="handleJoinCodeInput(this)" placeholder="Enter 4-digit code to join" />
         </div>
 
         <!-- Side-by-Side Join (Gabung) & Start Game (Mulai Game) Buttons -->
@@ -2643,7 +2677,7 @@
         `,
         mpRulesTitle: "Multiplayer Rules",
         mpRulesHtml: `
-          <p>Max <strong>2 players</strong> share the <strong>same hidden 5-letter word</strong> and take turns row by row using each player's chosen color. Each player gets <strong>3 keys</strong>.</p>
+          <p>Max <strong>2 players</strong> across 2 devices share the <strong>same hidden 5-letter word</strong> and take turns row by row using each player's chosen color. Each player gets <strong>3 keys</strong>.</p>
           <p><strong>Turn Timer (35s / 45s / 60s):</strong> Submit a valid word before your countdown hits 0, or you lose immediately!</p>
           <p><strong>Auto-Expanding Rows:</strong> If 6 rows fill up, a new row automatically appears below until the word is solved.</p>
           <p><strong>Winning:</strong> First player to earn <strong>4 points</strong> (4 dots) wins the match!</p>
@@ -2662,14 +2696,21 @@
         mpCopy: "Copy",
         mpJoin: "Join",
         mpStart: "Start Game",
-        mpJoinPlaceholder: "Enter 4-digit code to join",
+        mpJoinPlaceholder: "Enter code from other device",
         mpSlotReady: "Ready (3 Keys)",
         mpSlotWaiting: "Waiting...",
-        mpNeedPlayer2: "Waiting for Player 2! Enter the 4-digit code & tap Join.",
-        mpInvalidCode: "Enter a 4-digit room code!",
-        mpRoomNotFound: "Room not found!",
+        mpNetOnline: "Online",
+        mpNetConnecting: "Connecting...",
+        mpNeedPlayer2: "Waiting for Player 2 from another device!",
+        mpOnlyHostStart: "Only Player 1 (Host) can start the match!",
+        mpInvalidCode: "Enter a 4-digit room code from another device!",
+        mpSelfJoinBlocked: "Cannot enter your own room code! Only another device can enter this code.",
+        mpRoomNotFound: "Room not found! Make sure the other device opened Multiplayer.",
         mpRoomFull: "Room is full (Max 2 players)!",
-        mpJoinedToast: "Joined! Customize your name & color.",
+        mpJoiningToast: "Connecting to room...",
+        mpJoinedToast: "Connected! Customize your name & color.",
+        mpOpponentLeft: "Opponent left the match.",
+        mpWaitTurn: "Wait for opponent's turn!",
         mpCannotEditOther: "You can only edit your own player!",
         mpColorTaken: "Color already chosen by the other player!",
         mpRenamePrompt: "Enter new name for",
@@ -2681,7 +2722,7 @@
         mpWinDescPoints: "completed all 4 points first and mastered the shared word puzzle!",
         mpWinDescTimeout: "won the match because the opponent ran out of thinking time!",
         suppTitle: "Support",
-        suppDesc: "WORD.WOK v4.9.1 — Educational 5-letter word puzzle game with Solo and 2-Player Multiplayer modes."
+        suppDesc: "WORD.WOK v4.9.1 — Educational 5-letter word puzzle game with Solo and 2-Device Multiplayer modes."
       },
       id: {
         homeDesc: "Permainan edukasi berbasis web yang dirancang untuk membantu pemain belajar dan meningkatkan kemampuan bahasa secara menyenangkan dan interaktif.",
@@ -2745,7 +2786,7 @@
         `,
         mpRulesTitle: "Aturan Multiplayer",
         mpRulesHtml: `
-          <p>Maksimal <strong>2 pemain</strong> menebak <strong>kata rahasia 5 huruf yang sama</strong> secara bergantian per baris sesuai warna pilihan masing-masing. Setiap pemain diberi <strong>3 kunci</strong>.</p>
+          <p>Maksimal <strong>2 pemain</strong> antar 2 device menebak <strong>kata rahasia 5 huruf yang sama</strong> secara bergantian per baris sesuai warna pilihan masing-masing. Setiap pemain diberi <strong>3 kunci</strong>.</p>
           <p><strong>Waktu Pikir (35 / 45 / 60 detik):</strong> Wajib mengirim jawaban sebelum waktu habis, jika habis pemain langsung kalah!</p>
           <p><strong>Kolom Otomatis Bertambah:</strong> Jika 6 baris penuh ke bawah, baris baru otomatis muncul di bawahnya hingga kata terjawab.</p>
           <p><strong>Pemenang:</strong> Pemain pertama yang mengisi penuh <strong>4 poin</strong> (4 titik) menjadi pemenangnya!</p>
@@ -2764,14 +2805,21 @@
         mpCopy: "Salin",
         mpJoin: "Gabung",
         mpStart: "Mulai Game",
-        mpJoinPlaceholder: "Masukkan 4 angka kode room",
+        mpJoinPlaceholder: "Masukkan kode dari device lain",
         mpSlotReady: "Siap (3 Kunci)",
         mpSlotWaiting: "Menunggu...",
-        mpNeedPlayer2: "Belum bisa mulai! Masukkan kode room & klik Gabung.",
-        mpInvalidCode: "Masukkan 4 angka kode room!",
-        mpRoomNotFound: "Room tidak ditemukan!",
+        mpNetOnline: "Online",
+        mpNetConnecting: "Menghubungkan...",
+        mpNeedPlayer2: "Menunggu Player 2 dari device lain bergabung!",
+        mpOnlyHostStart: "Hanya Player 1 (Pembuat Room) yang bisa memulai game!",
+        mpInvalidCode: "Masukkan 4 angka kode room dari device lain!",
+        mpSelfJoinBlocked: "Tidak bisa mengisi kode room sendiri! Hanya device lain yang bisa memasukkan kode ini.",
+        mpRoomNotFound: "Room tidak ditemukan! Pastikan device lawan sudah membuka Multiplayer.",
         mpRoomFull: "Ruangan penuh (Maksimal 2 orang)!",
-        mpJoinedToast: "Bergabung! Silakan atur nama & warna.",
+        mpJoiningToast: "Menghubungkan ke room...",
+        mpJoinedToast: "Terhubung! Silakan atur nama & warna.",
+        mpOpponentLeft: "Lawan keluar dari pertandingan.",
+        mpWaitTurn: "Tunggu giliran lawan!",
         mpCannotEditOther: "Kamu hanya bisa mengubah pemainmu sendiri!",
         mpColorTaken: "Warna sudah dipilih pemain lain!",
         mpRenamePrompt: "Masukkan nama baru untuk",
@@ -2783,7 +2831,7 @@
         mpWinDescPoints: "berhasil mengisi penuh 4 poin lebih dulu dan memenangkan pertandingan!",
         mpWinDescTimeout: "memenangkan pertandingan karena lawan kehabisan waktu pikir!",
         suppTitle: "Bantuan",
-        suppDesc: "WORD.WOK v4.9.1 — Game teka-teki kata edukatif 5 huruf dengan mode Solo dan Multiplayer 2 Pemain."
+        suppDesc: "WORD.WOK v4.9.1 — Game teka-teki kata edukatif 5 huruf dengan mode Solo dan Multiplayer 2 Device."
       }
     };
 
@@ -3024,7 +3072,6 @@
     const STORAGE_KEY = 'wordwok_device_history_v2';
     const LEGACY_STORAGE_KEY = 'wordwok_stats_v1';
     const PLAYER_ID_KEY = 'wordwok_device_player_id';
-    const ACTIVE_ROOM_KEY = 'wordwok_active_single_room';
     let devicePlayerId = 'WOK-849201';
     let statsData = {
       played: 0,
@@ -3040,17 +3087,25 @@
     let pendingExitMode = null;
     let isExitModalPaused = false;
 
-    /* ==================== MULTIPLAYER STATE ==================== */
+    /* ==================== CROSS-DEVICE MULTIPLAYER STATE ==================== */
     let mpSelectedTurnSeconds = 35;
-    let mpTeamCode = '8940';
+    let mpHostedCode = '';        // The room code created by THIS device
+    let mpTeamCode = '8940';      // Active room code (hosted or joined from another device)
     let mpPlayersCount = 1;
-    let myPlayerSeat = 1; // 1 = Host (Player 1), 2 = Joined Player (Player 2)
+    let myPlayerSeat = 1;         // 1 = Host Device (Player 1), 2 = Other Device (Player 2)
     let mpPlayer1Name = 'Player 1';
     let mpPlayer2Name = 'Player 2';
-    let mpPlayer1Color = PLAYER_COLORS[0]; // Default Red
-    let mpPlayer2Color = PLAYER_COLORS[1]; // Default Blue
-    let mpChannel = null;
+    let mpPlayer1Color = PLAYER_COLORS[0];
+    let mpPlayer2Color = PLAYER_COLORS[1];
     let lastWinWasMultiplayer = false;
+
+    // MQTT Cross-Device Real-Time Client
+    let mqttClient = null;
+    let mqttConnected = false;
+    let subscribedTopic = null;
+    let pendingJoinTimeout = null;
+    let mpHostHeartbeat = null;
+    let mpHostDeviceId = '';
 
     let mpWords = [];
     let mpRoundIndex = 0;
@@ -3100,6 +3155,7 @@
 
       resetMultiplayerNamesAndColors();
       updateDrawerInfoCard();
+      initCrossDeviceTransport();
 
       initWewokInteractiveControls();
       buildKeyboard('solo-keyboard', handleSoloKeyInput);
@@ -3131,13 +3187,6 @@
         if (isMpActive) handleMpKeyInput(mappedKey);
       });
 
-      if ('BroadcastChannel' in window) {
-        mpChannel = new BroadcastChannel('wordwok_mp_sync');
-        mpChannel.onmessage = (ev) => {
-          handleSyncMessage(ev.data);
-        };
-      }
-
       applyTranslations();
     }
 
@@ -3162,6 +3211,106 @@
       const hr = String(d.getHours()).padStart(2, '0');
       const min = String(d.getMinutes()).padStart(2, '0');
       return `${day}/${mon} ${hr}:${min}`;
+    }
+
+    /* ==================== CROSS-DEVICE REAL-TIME NETWORK (MQTT OVER WSS) ==================== */
+    function initCrossDeviceTransport() {
+      if (typeof mqtt === 'undefined') return;
+      const brokers = [
+        'wss://broker.emqx.io:8084/mqtt',
+        'wss://broker.hivemq.com:8884/mqtt'
+      ];
+      let brokerIdx = 0;
+
+      function connectBroker() {
+        if (mqttClient) {
+          try { mqttClient.end(true); } catch (e) {}
+        }
+
+        const clientId = `wordwok_${devicePlayerId}_${Math.random().toString(36).slice(2, 8)}`;
+        mqttClient = mqtt.connect(brokers[brokerIdx], {
+          clientId,
+          clean: true,
+          connectTimeout: 5000,
+          reconnectPeriod: 3000
+        });
+
+        mqttClient.on('connect', () => {
+          mqttConnected = true;
+          updateNetStatusUI();
+          if (subscribedTopic) {
+            mqttClient.subscribe(subscribedTopic, { qos: 1 });
+          }
+        });
+
+        mqttClient.on('reconnect', () => {
+          mqttConnected = false;
+          updateNetStatusUI();
+        });
+
+        mqttClient.on('error', () => {
+          mqttConnected = false;
+          updateNetStatusUI();
+          if (brokerIdx < brokers.length - 1) {
+            brokerIdx++;
+            connectBroker();
+          }
+        });
+
+        mqttClient.on('close', () => {
+          mqttConnected = false;
+          updateNetStatusUI();
+        });
+
+        mqttClient.on('message', (topic, payload) => {
+          if (topic !== subscribedTopic) return;
+          try {
+            const msg = JSON.parse(payload.toString());
+            if (!msg || msg.senderId === devicePlayerId) return; // Ignore own echo
+            handleCrossDeviceMessage(msg);
+          } catch (e) {}
+        });
+      }
+
+      connectBroker();
+    }
+
+    function updateNetStatusUI() {
+      const t = I18N[currentLang];
+      const dot = document.getElementById('mp-net-dot');
+      const txt = document.getElementById('mp-net-text');
+      if (!dot || !txt) return;
+      dot.classList.toggle('online', mqttConnected);
+      txt.textContent = mqttConnected ? t.mpNetOnline : t.mpNetConnecting;
+    }
+
+    function subscribeToRoom(code) {
+      const nextTopic = `wordwok/v491/room/${code}`;
+      if (mqttClient && subscribedTopic && subscribedTopic !== nextTopic) {
+        mqttClient.unsubscribe(subscribedTopic);
+      }
+      subscribedTopic = nextTopic;
+      if (mqttClient && mqttConnected) {
+        mqttClient.subscribe(subscribedTopic, { qos: 1 });
+      }
+    }
+
+    function unsubscribeRoom() {
+      if (mqttClient && subscribedTopic) {
+        mqttClient.unsubscribe(subscribedTopic);
+      }
+      subscribedTopic = null;
+    }
+
+    function publishRoomEvent(payloadObj) {
+      if (!mqttClient || !mqttConnected || !subscribedTopic) return;
+      const envelope = {
+        ...payloadObj,
+        code: mpTeamCode,
+        senderId: devicePlayerId,
+        ts: Date.now()
+      };
+      mqttClient.publish(subscribedTopic, JSON.stringify(envelope), { qos: 1 });
     }
 
     /* ==================== LEFT SLIDE-OUT DRAWER CONTROLS ==================== */
@@ -3295,6 +3444,7 @@
       currentLang = currentLang === 'en' ? 'id' : 'en';
       applyTranslations();
       updateMpLobbyUI();
+      updateNetStatusUI();
       if (document.getElementById('screen-stats').classList.contains('active')) {
         renderStatsScreen();
       }
@@ -3371,6 +3521,7 @@
       document.getElementById('mp-start-btn-text').textContent = t.mpStart;
       document.getElementById('mp-join-input').placeholder = t.mpJoinPlaceholder;
 
+      updateNetStatusUI();
       syncPlayerNameLabels();
 
       document.getElementById('supp-modal-title').textContent = t.suppTitle;
@@ -3492,16 +3643,13 @@
       applyPlayerColors();
       closeAllColorPopovers();
 
-      if (mpChannel) {
-        mpChannel.postMessage({
-          type: 'CUSTOMIZE_PLAYER',
-          code: mpTeamCode,
-          p1Name: mpPlayer1Name,
-          p2Name: mpPlayer2Name,
-          p1ColorId: mpPlayer1Color.id,
-          p2ColorId: mpPlayer2Color.id
-        });
-      }
+      publishRoomEvent({
+        type: 'CUSTOMIZE_PLAYER',
+        p1Name: mpPlayer1Name,
+        p2Name: mpPlayer2Name,
+        p1ColorId: mpPlayer1Color.id,
+        p2ColorId: mpPlayer2Color.id
+      });
     }
 
     function resetMultiplayerNamesAndColors() {
@@ -3515,11 +3663,6 @@
       const p2Input = document.getElementById('mp-p2-name-input');
       if (p1Input) p1Input.value = mpPlayer1Name;
       if (p2Input) p2Input.value = mpPlayer2Name;
-
-      try {
-        localStorage.removeItem('wordwok_p1_name');
-        localStorage.removeItem('wordwok_p2_name');
-      } catch (e) {}
 
       closeAllColorPopovers();
       syncPlayerNameLabels();
@@ -3587,16 +3730,13 @@
         input.value = mpPlayer2Name;
       }
       syncPlayerNameLabels();
-      if (mpChannel) {
-        mpChannel.postMessage({
-          type: 'CUSTOMIZE_PLAYER',
-          code: mpTeamCode,
-          p1Name: mpPlayer1Name,
-          p2Name: mpPlayer2Name,
-          p1ColorId: mpPlayer1Color.id,
-          p2ColorId: mpPlayer2Color.id
-        });
-      }
+      publishRoomEvent({
+        type: 'CUSTOMIZE_PLAYER',
+        p1Name: mpPlayer1Name,
+        p2Name: mpPlayer2Name,
+        p1ColorId: mpPlayer1Color.id,
+        p2ColorId: mpPlayer2Color.id
+      });
     }
 
     function promptRenamePlayer(playerNum) {
@@ -3617,6 +3757,13 @@
           document.getElementById('mp-p2-name-input').value = trimmed;
         }
         syncPlayerNameLabels();
+        publishRoomEvent({
+          type: 'CUSTOMIZE_PLAYER',
+          p1Name: mpPlayer1Name,
+          p2Name: mpPlayer2Name,
+          p1ColorId: mpPlayer1Color.id,
+          p2ColorId: mpPlayer2Color.id
+        });
       }
     }
 
@@ -3650,7 +3797,7 @@
       clearTimeout(toast._timer);
       toast._timer = setTimeout(() => {
         toast.classList.remove('show');
-      }, 2100);
+      }, 2400);
     }
 
     /* ==================== EXIT CONFIRMATION ("LANJUT" / "KELUAR") — NO HISTORY RECORDED ON EXIT ==================== */
@@ -3712,8 +3859,8 @@
       } else if (pendingExitMode === 'multiplayer') {
         clearInterval(mpTotalTimerInterval);
         clearInterval(mpTurnTimerInterval);
-        try { localStorage.removeItem(ACTIVE_ROOM_KEY); } catch (e) {}
-        resetMultiplayerNamesAndColors();
+        publishRoomEvent({ type: 'PLAYER_LEFT' });
+        cleanupMultiplayerSession();
         showScreen('screen-home');
       }
 
@@ -3722,7 +3869,7 @@
 
     function handleWinBackHome() {
       if (lastWinWasMultiplayer) {
-        resetMultiplayerNamesAndColors();
+        cleanupMultiplayerSession();
         lastWinWasMultiplayer = false;
       }
       showScreen('screen-home');
@@ -4116,40 +4263,69 @@
       }
     }
 
-    /* ==================== MULTIPLAYER LOBBY (1 FIXED CODE, STRICT VALIDATION, GROUPED COLORS, SEAT-LOCKED NAME) ==================== */
+    /* ==================== CROSS-DEVICE MULTIPLAYER LOBBY & SYNC ==================== */
     function openMultiplayerLobby() {
-      resetMultiplayerNamesAndColors();
+      cleanupMultiplayerSession();
       mpPlayersCount = 1;
       myPlayerSeat = 1;
+      mpHostDeviceId = devicePlayerId;
 
-      // Single fixed 4-digit code for this lobby session
-      mpTeamCode = String(Math.floor(1000 + Math.random() * 9000));
-      try {
-        localStorage.setItem(ACTIVE_ROOM_KEY, JSON.stringify({
-          code: mpTeamCode,
-          players: 1,
-          ts: Date.now()
-        }));
-      } catch (e) {}
+      // Single fixed 4-digit code created by THIS host device
+      mpHostedCode = String(Math.floor(1000 + Math.random() * 9000));
+      mpTeamCode = mpHostedCode;
 
       document.getElementById('mp-generated-code').textContent = mpTeamCode;
       document.getElementById('mp-join-input').value = '';
+      updateNetStatusUI();
       updateLobbySeatLocks();
       updateMpLobbyUI();
       openModal('modal-multiplayer');
+
+      // Subscribe to this room topic so ANOTHER device can join it
+      subscribeToRoom(mpTeamCode);
+      clearInterval(mpHostHeartbeat);
+      mpHostHeartbeat = setInterval(() => {
+        if (myPlayerSeat === 1 && document.getElementById('modal-multiplayer').classList.contains('open')) {
+          publishRoomEvent({
+            type: 'HOST_ANNOUNCE',
+            hostDeviceId: devicePlayerId,
+            playersCount: mpPlayersCount,
+            turnSeconds: mpSelectedTurnSeconds,
+            p1Name: mpPlayer1Name,
+            p2Name: mpPlayer2Name,
+            p1ColorId: mpPlayer1Color.id,
+            p2ColorId: mpPlayer2Color.id
+          });
+        }
+      }, 2000);
+    }
+
+    function cleanupMultiplayerSession() {
+      clearTimeout(pendingJoinTimeout);
+      clearInterval(mpHostHeartbeat);
+      unsubscribeRoom();
+      mpHostedCode = '';
+      mpHostDeviceId = '';
+      mpPlayersCount = 1;
+      resetMultiplayerNamesAndColors();
     }
 
     function closeMultiplayerLobbyModal() {
       closeAllColorPopovers();
       closeModal('modal-multiplayer');
-      try { localStorage.removeItem(ACTIVE_ROOM_KEY); } catch (e) {}
-      resetMultiplayerNamesAndColors();
+      publishRoomEvent({ type: 'PLAYER_LEFT' });
+      cleanupMultiplayerSession();
     }
 
     function selectMpTime(seconds) {
+      if (myPlayerSeat !== 1) return; // Host controls turn duration
       mpSelectedTurnSeconds = seconds;
       document.querySelectorAll('.time-opt-btn').forEach(btn => {
         btn.classList.toggle('selected', Number(btn.dataset.sec) === seconds);
+      });
+      publishRoomEvent({
+        type: 'TIME_CHANGED',
+        turnSeconds: seconds
       });
     }
 
@@ -4178,7 +4354,11 @@
         slot2Card.classList.add('slot-p2-ready');
         slot2Status.textContent = t.mpSlotReady;
         slot2Status.style.color = 'var(--text-primary)';
-        startBtn.classList.remove('locked-btn');
+        if (myPlayerSeat === 1) {
+          startBtn.classList.remove('locked-btn');
+        } else {
+          startBtn.classList.add('locked-btn');
+        }
       } else {
         countBadge.style.color = 'var(--text-secondary)';
         slot2Card.classList.add('slot-p2-empty');
@@ -4186,6 +4366,18 @@
         slot2Status.textContent = t.mpSlotWaiting;
         slot2Status.style.color = 'var(--text-muted)';
         startBtn.classList.add('locked-btn');
+      }
+    }
+
+    /* Block same device from entering its own room code while typing or joining */
+    function handleJoinCodeInput(inputEl) {
+      const t = I18N[currentLang];
+      const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, 4);
+      inputEl.value = digitsOnly;
+
+      if (digitsOnly.length === 4 && mpHostedCode && digitsOnly === mpHostedCode) {
+        inputEl.value = '';
+        showToast(t.mpSelfJoinBlocked);
       }
     }
 
@@ -4200,62 +4392,58 @@
         return;
       }
 
-      // Check against the single valid room code
-      let validRoomCode = mpTeamCode;
-      try {
-        const storedRoom = JSON.parse(localStorage.getItem(ACTIVE_ROOM_KEY) || 'null');
-        if (storedRoom && storedRoom.code && raw === storedRoom.code) {
-          validRoomCode = storedRoom.code;
-        }
-      } catch (e) {}
-
-      if (raw !== validRoomCode) {
-        inputEl.focus();
-        showToast(t.mpRoomNotFound);
+      // STRICT RULE: Same device CANNOT enter/join its own room code; only another device can enter the code
+      if (mpHostedCode && raw === mpHostedCode) {
+        inputEl.value = '';
+        showToast(t.mpSelfJoinBlocked);
         return;
       }
 
-      if (mpPlayersCount >= 2) {
-        showToast(t.mpRoomFull);
+      if (mpPlayersCount >= 2 && myPlayerSeat === 2 && raw === mpTeamCode) {
+        showToast(t.mpJoinedToast);
         return;
       }
 
-      mpTeamCode = validRoomCode;
-      mpPlayersCount = 2;
-      // Switch active seat to Player 2 so Player 2 can only edit their own name & color
-      myPlayerSeat = 2;
+      clearInterval(mpHostHeartbeat);
+      clearTimeout(pendingJoinTimeout);
 
-      try {
-        localStorage.setItem(ACTIVE_ROOM_KEY, JSON.stringify({
-          code: mpTeamCode,
-          players: 2,
-          ts: Date.now()
-        }));
-      } catch (e) {}
+      mpTeamCode = raw;
+      subscribeToRoom(raw);
+      showToast(t.mpJoiningToast);
 
-      document.getElementById('mp-generated-code').textContent = mpTeamCode;
-      inputEl.value = '';
-      closeAllColorPopovers();
-      updateLobbySeatLocks();
-      updateMpLobbyUI();
-      showToast(`${mpPlayer2Name}: ${t.mpJoinedToast}`);
-
-      if (mpChannel) {
-        mpChannel.postMessage({
-          type: 'PLAYER_JOINED',
-          code: mpTeamCode,
-          p1Name: mpPlayer1Name,
+      // Send JOIN_REQUEST to the host device on that room code
+      const sendJoinReq = () => {
+        publishRoomEvent({
+          type: 'JOIN_REQUEST',
+          guestDeviceId: devicePlayerId,
           p2Name: mpPlayer2Name,
-          p1ColorId: mpPlayer1Color.id,
           p2ColorId: mpPlayer2Color.id
         });
-      }
+      };
+
+      setTimeout(sendJoinReq, 350);
+
+      // If no host device replies within 4 seconds, the room code doesn't exist
+      pendingJoinTimeout = setTimeout(() => {
+        if (myPlayerSeat !== 2 || mpPlayersCount < 2) {
+          showToast(t.mpRoomNotFound);
+          // Re-restore this device's own hosted code
+          if (mpHostedCode) {
+            mpTeamCode = mpHostedCode;
+            subscribeToRoom(mpTeamCode);
+          }
+        }
+      }, 4000);
     }
 
     function attemptStartMultiplayerMatch() {
       const t = I18N[currentLang];
       if (mpPlayersCount < 2) {
         showToast(t.mpNeedPlayer2);
+        return;
+      }
+      if (myPlayerSeat !== 1) {
+        showToast(t.mpOnlyHostStart);
         return;
       }
       startMultiplayerMatch();
@@ -4266,6 +4454,8 @@
       finalizePlayerName(2);
       closeAllColorPopovers();
       closeModal('modal-multiplayer');
+      clearInterval(mpHostHeartbeat);
+
       if (syncedTime) mpSelectedTurnSeconds = syncedTime;
 
       const pool = currentLang === 'en' ? TARGET_WORDS_EN : TARGET_WORDS_ID;
@@ -4283,10 +4473,9 @@
       updateMpKeysUI();
       updateMpScoreDots();
 
-      if (!syncedWords && mpChannel) {
-        mpChannel.postMessage({
+      if (!syncedWords && myPlayerSeat === 1) {
+        publishRoomEvent({
           type: 'START_MATCH',
-          code: mpTeamCode,
           words: mpWords,
           turnSeconds: mpSelectedTurnSeconds,
           p1Name: mpPlayer1Name,
@@ -4432,7 +4621,14 @@
 
         if (mpTurnTimeLeft <= 0) {
           clearInterval(mpTurnTimerInterval);
-          handleMpTimeoutLoss();
+          // Active player's device authoritatively triggers timeout loss so both devices stay in sync
+          if (mpActiveTurn === myPlayerSeat) {
+            publishRoomEvent({
+              type: 'TIMEOUT_LOSS',
+              loserSeat: mpActiveTurn
+            });
+            handleMpTimeoutLoss(mpActiveTurn);
+          }
         }
       }, 1000);
     }
@@ -4449,11 +4645,13 @@
       barEl.style.backgroundColor = mpActiveTurn === 1 ? mpPlayer1Color.hex : mpPlayer2Color.hex;
     }
 
-    function handleMpTimeoutLoss() {
+    function handleMpTimeoutLoss(loserSeat = mpActiveTurn) {
+      if (mpIsAnimating && !document.getElementById('screen-multiplayer').classList.contains('active')) return;
       mpIsAnimating = true;
+      clearInterval(mpTurnTimerInterval);
       const t = I18N[currentLang];
-      const loserName = mpActiveTurn === 1 ? mpPlayer1Name : mpPlayer2Name;
-      const winnerNum = mpActiveTurn === 1 ? 2 : 1;
+      const loserName = loserSeat === 1 ? mpPlayer1Name : mpPlayer2Name;
+      const winnerNum = loserSeat === 1 ? 2 : 1;
       const winnerName = winnerNum === 1 ? mpPlayer1Name : mpPlayer2Name;
 
       showToast(`${loserName} ${t.mpTimeUpWin} ${winnerName}`);
@@ -4465,6 +4663,12 @@
     function handleMpKeyInput(key, isRemote = false) {
       if (mpIsAnimating) return;
 
+      // Enforce per-device turn ownership
+      if (!isRemote && mpActiveTurn !== myPlayerSeat) {
+        showToast(I18N[currentLang].mpWaitTurn);
+        return;
+      }
+
       const rowObj = mpRows[mpCurrentRow];
       if (!rowObj) return;
 
@@ -4473,8 +4677,8 @@
           if (rowObj.letters[c] !== '' && !mpHintedCols.has(c)) {
             rowObj.letters[c] = '';
             document.getElementById(`mp-tile-${mpCurrentRow}-${c}`).textContent = '';
-            if (!isRemote && mpChannel) {
-              mpChannel.postMessage({ type: 'KEY', code: mpTeamCode, key });
+            if (!isRemote) {
+              publishRoomEvent({ type: 'KEY', key });
             }
             break;
           }
@@ -4483,8 +4687,8 @@
       }
 
       if (key === 'ENTER') {
-        if (!isRemote && mpChannel) {
-          mpChannel.postMessage({ type: 'KEY', code: mpTeamCode, key });
+        if (!isRemote) {
+          publishRoomEvent({ type: 'KEY', key });
         }
         submitMpGuess();
         return;
@@ -4499,8 +4703,8 @@
             tile.classList.remove('pop');
             void tile.offsetWidth;
             tile.classList.add('pop');
-            if (!isRemote && mpChannel) {
-              mpChannel.postMessage({ type: 'KEY', code: mpTeamCode, key });
+            if (!isRemote) {
+              publishRoomEvent({ type: 'KEY', key });
             }
             break;
           }
@@ -4511,6 +4715,11 @@
     function useMpHintKey(isRemote = false) {
       if (mpIsAnimating) return;
       const t = I18N[currentLang];
+
+      if (!isRemote && mpActiveTurn !== myPlayerSeat) {
+        showToast(t.mpWaitTurn);
+        return;
+      }
 
       const currentPlayerKeys = mpActiveTurn === 1 ? mpP1Keys : mpP2Keys;
       if (currentPlayerKeys <= 0) {
@@ -4547,8 +4756,8 @@
       tile.classList.add('hinted', 'pop');
       showToast(t.hintUsed);
 
-      if (!isRemote && mpChannel) {
-        mpChannel.postMessage({ type: 'HINT', code: mpTeamCode });
+      if (!isRemote) {
+        publishRoomEvent({ type: 'HINT' });
       }
     }
 
@@ -4646,7 +4855,6 @@
     function finishMultiplayerMatch(winnerNum, reason) {
       clearInterval(mpTotalTimerInterval);
       clearInterval(mpTurnTimerInterval);
-      try { localStorage.removeItem(ACTIVE_ROOM_KEY); } catch (e) {}
 
       const t = I18N[currentLang];
       const winnerName = winnerNum === 1 ? mpPlayer1Name : mpPlayer2Name;
@@ -4659,7 +4867,7 @@
       recordDeviceActivity({
         mode: 'MULTIPLAYER',
         firstWord: mpWords[0] || 'WORLD',
-        won: true,
+        won: winnerNum === myPlayerSeat,
         scoreSummary: `${mpPlayer1Name} ${mpP1Score}-${mpP2Score} ${mpPlayer2Name}`,
         questions: recordedRounds
       });
@@ -4671,41 +4879,176 @@
         : `${winnerName} ${t.mpWinDescPoints}`;
 
       lastWinWasMultiplayer = true;
-      resetMultiplayerNamesAndColors();
+      cleanupMultiplayerSession();
       showScreen('screen-win');
     }
 
-    function handleSyncMessage(msg) {
+    /* ==================== HANDLE INCOMING CROSS-DEVICE EVENTS ==================== */
+    function handleCrossDeviceMessage(msg) {
       if (!msg || msg.code !== mpTeamCode) return;
-      if (msg.p1Name) {
-        mpPlayer1Name = msg.p1Name;
-        document.getElementById('mp-p1-name-input').value = mpPlayer1Name;
-      }
-      if (msg.p2Name) {
-        mpPlayer2Name = msg.p2Name;
-        document.getElementById('mp-p2-name-input').value = mpPlayer2Name;
-      }
-      if (msg.p1ColorId) {
-        const c1 = PLAYER_COLORS.find(c => c.id === msg.p1ColorId);
-        if (c1) mpPlayer1Color = c1;
-      }
-      if (msg.p2ColorId) {
-        const c2 = PLAYER_COLORS.find(c => c.id === msg.p2ColorId);
-        if (c2) mpPlayer2Color = c2;
-      }
-      syncPlayerNameLabels();
-      applyPlayerColors();
+      const t = I18N[currentLang];
 
-      if (msg.type === 'PLAYER_JOINED') {
+      // 1. Another device requests to join this host device's room
+      if (msg.type === 'JOIN_REQUEST' && myPlayerSeat === 1) {
+        // Reject if somehow from the exact same device ID
+        if (msg.guestDeviceId === devicePlayerId) return;
+
+        if (mpPlayersCount >= 2) {
+          publishRoomEvent({ type: 'ROOM_FULL', targetDeviceId: msg.guestDeviceId });
+          return;
+        }
+
         mpPlayersCount = 2;
+        if (msg.p2Name) {
+          mpPlayer2Name = msg.p2Name;
+          document.getElementById('mp-p2-name-input').value = mpPlayer2Name;
+        }
+        if (msg.p2ColorId && msg.p2ColorId !== mpPlayer1Color.id) {
+          const c2 = PLAYER_COLORS.find(c => c.id === msg.p2ColorId);
+          if (c2) mpPlayer2Color = c2;
+        } else {
+          // Ensure distinct color if both defaulted to red
+          const fallbackCol = PLAYER_COLORS.find(c => c.id !== mpPlayer1Color.id) || PLAYER_COLORS[1];
+          mpPlayer2Color = fallbackCol;
+        }
+
+        syncPlayerNameLabels();
+        applyPlayerColors();
         updateMpLobbyUI();
-        showToast(`${mpPlayer2Name}: ${I18N[currentLang].mpJoinedToast}`);
-      } else if (msg.type === 'START_MATCH' && !document.getElementById('screen-multiplayer').classList.contains('active')) {
+        showToast(`${mpPlayer2Name}: ${t.mpJoinedToast}`);
+
+        publishRoomEvent({
+          type: 'JOIN_ACCEPTED',
+          targetDeviceId: msg.guestDeviceId,
+          hostDeviceId: devicePlayerId,
+          turnSeconds: mpSelectedTurnSeconds,
+          p1Name: mpPlayer1Name,
+          p2Name: mpPlayer2Name,
+          p1ColorId: mpPlayer1Color.id,
+          p2ColorId: mpPlayer2Color.id
+        });
+        return;
+      }
+
+      // 2. Guest device receives confirmation from Host device
+      if (msg.type === 'JOIN_ACCEPTED' && msg.targetDeviceId === devicePlayerId) {
+        clearTimeout(pendingJoinTimeout);
+        myPlayerSeat = 2;
+        mpPlayersCount = 2;
+        mpHostDeviceId = msg.hostDeviceId || '';
+        mpSelectedTurnSeconds = msg.turnSeconds || 35;
+
+        document.querySelectorAll('.time-opt-btn').forEach(btn => {
+          btn.classList.toggle('selected', Number(btn.dataset.sec) === mpSelectedTurnSeconds);
+        });
+
+        if (msg.p1Name) {
+          mpPlayer1Name = msg.p1Name;
+          document.getElementById('mp-p1-name-input').value = mpPlayer1Name;
+        }
+        if (msg.p2Name) {
+          mpPlayer2Name = msg.p2Name;
+          document.getElementById('mp-p2-name-input').value = mpPlayer2Name;
+        }
+        if (msg.p1ColorId) {
+          const c1 = PLAYER_COLORS.find(c => c.id === msg.p1ColorId);
+          if (c1) mpPlayer1Color = c1;
+        }
+        if (msg.p2ColorId) {
+          const c2 = PLAYER_COLORS.find(c => c.id === msg.p2ColorId);
+          if (c2) mpPlayer2Color = c2;
+        }
+
+        document.getElementById('mp-generated-code').textContent = mpTeamCode;
+        document.getElementById('mp-join-input').value = '';
+        closeAllColorPopovers();
+        syncPlayerNameLabels();
+        applyPlayerColors();
+        updateLobbySeatLocks();
+        updateMpLobbyUI();
+        showToast(`${mpPlayer2Name}: ${t.mpJoinedToast}`);
+        return;
+      }
+
+      // 3. Room Full response
+      if (msg.type === 'ROOM_FULL' && msg.targetDeviceId === devicePlayerId) {
+        clearTimeout(pendingJoinTimeout);
+        showToast(t.mpRoomFull);
+        return;
+      }
+
+      // 4. Turn Time Updated by Host
+      if (msg.type === 'TIME_CHANGED' && msg.turnSeconds) {
+        mpSelectedTurnSeconds = msg.turnSeconds;
+        document.querySelectorAll('.time-opt-btn').forEach(btn => {
+          btn.classList.toggle('selected', Number(btn.dataset.sec) === mpSelectedTurnSeconds);
+        });
+        return;
+      }
+
+      // 5. Player Name or Color Updated on Either Device
+      if (msg.type === 'CUSTOMIZE_PLAYER') {
+        if (msg.p1Name) {
+          mpPlayer1Name = msg.p1Name;
+          document.getElementById('mp-p1-name-input').value = mpPlayer1Name;
+        }
+        if (msg.p2Name) {
+          mpPlayer2Name = msg.p2Name;
+          document.getElementById('mp-p2-name-input').value = mpPlayer2Name;
+        }
+        if (msg.p1ColorId) {
+          const c1 = PLAYER_COLORS.find(c => c.id === msg.p1ColorId);
+          if (c1) mpPlayer1Color = c1;
+        }
+        if (msg.p2ColorId) {
+          const c2 = PLAYER_COLORS.find(c => c.id === msg.p2ColorId);
+          if (c2) mpPlayer2Color = c2;
+        }
+        syncPlayerNameLabels();
+        applyPlayerColors();
+        return;
+      }
+
+      // 6. Match Started by Host
+      if (msg.type === 'START_MATCH' && !document.getElementById('screen-multiplayer').classList.contains('active')) {
+        if (msg.p1Name) mpPlayer1Name = msg.p1Name;
+        if (msg.p2Name) mpPlayer2Name = msg.p2Name;
+        if (msg.p1ColorId) {
+          const c1 = PLAYER_COLORS.find(c => c.id === msg.p1ColorId);
+          if (c1) mpPlayer1Color = c1;
+        }
+        if (msg.p2ColorId) {
+          const c2 = PLAYER_COLORS.find(c => c.id === msg.p2ColorId);
+          if (c2) mpPlayer2Color = c2;
+        }
         startMultiplayerMatch(msg.words, msg.turnSeconds);
-      } else if (msg.type === 'KEY' && document.getElementById('screen-multiplayer').classList.contains('active')) {
+        return;
+      }
+
+      // 7. Gameplay Keystrokes, Hints, Timeout & Leave
+      if (msg.type === 'KEY' && document.getElementById('screen-multiplayer').classList.contains('active')) {
         handleMpKeyInput(msg.key, true);
       } else if (msg.type === 'HINT' && document.getElementById('screen-multiplayer').classList.contains('active')) {
         useMpHintKey(true);
+      } else if (msg.type === 'TIMEOUT_LOSS' && document.getElementById('screen-multiplayer').classList.contains('active')) {
+        handleMpTimeoutLoss(msg.loserSeat);
+      } else if (msg.type === 'PLAYER_LEFT') {
+        if (document.getElementById('screen-multiplayer').classList.contains('active')) {
+          clearInterval(mpTotalTimerInterval);
+          clearInterval(mpTurnTimerInterval);
+          showToast(t.mpOpponentLeft);
+          cleanupMultiplayerSession();
+          showScreen('screen-home');
+        } else if (document.getElementById('modal-multiplayer').classList.contains('open')) {
+          mpPlayersCount = 1;
+          myPlayerSeat = 1;
+          mpPlayer2Name = 'Player 2';
+          document.getElementById('mp-p2-name-input').value = mpPlayer2Name;
+          syncPlayerNameLabels();
+          updateLobbySeatLocks();
+          updateMpLobbyUI();
+          showToast(t.mpOpponentLeft);
+        }
       }
     }
 
